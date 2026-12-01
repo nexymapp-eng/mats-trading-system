@@ -1,0 +1,227 @@
+name: mats
+
+services:
+  orchestrator:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: mats-orchestrator
+    # Internal agents stay host-local: only the dashboard (port 3000) is
+    # reachable from the network. Container-to-container calls use the
+    # compose network and are unaffected by this binding.
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file: .env
+    environment:
+      # R2 local-stack release validation: containers must reach the Supabase
+      # API on the host (Kong on 54321), not the in-container loopback.
+      - SUPABASE_URL=http://host.docker.internal:54321
+      - ORCHESTRATOR_HOST=orchestrator
+      - RISK_AGENT_HOST=risk_management
+      - SHARIAH_AGENT_HOST=shariah-compliance
+      - TECHNICAL_AGENT_HOST=technical-analysis
+      - NEWS_AGENT_HOST=news-sentiment
+      - BROKER_AGENT_HOST=broker_execution
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    command: python -m uvicorn agents.orchestrator.main:app --host 0.0.0.0 --port 8000
+
+  shariah-compliance:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: mats-shariah
+    ports:
+      - "127.0.0.1:8001:8001"
+    env_file: .env
+    environment:
+      - SUPABASE_URL=http://host.docker.internal:54321
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    command: python -m uvicorn agents.shariah_compliance.main:app --host 0.0.0.0 --port 8001
+
+  technical-analysis:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: mats-technical
+    ports:
+      - "127.0.0.1:8002:8002"
+    env_file: .env
+    environment:
+      - SUPABASE_URL=http://host.docker.internal:54321
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    command: python -m uvicorn agents.technical_analysis.main:app --host 0.0.0.0 --port 8002
+
+  news-sentiment:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: mats-news
+    ports:
+      - "127.0.0.1:8003:8003"
+    env_file: .env
+    environment:
+      - SUPABASE_URL=http://host.docker.internal:54321
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    command: python -m uvicorn agents.news_sentiment.main:app --host 0.0.0.0 --port 8003
+
+  monitoring:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: mats-monitoring
+    ports:
+      - "127.0.0.1:8004:8004"
+    env_file: .env
+    # The health_checker dials every other agent container-to-container, so it
+    # must resolve the compose service names instead of AGENT_HOST=127.0.0.1
+    # (otherwise every agent is falsely reported "stopped" inside Docker).
+    environment:
+      - SUPABASE_URL=http://host.docker.internal:54321
+      - ORCHESTRATOR_HOST=orchestrator
+      - RISK_AGENT_HOST=risk_management
+      - SHARIAH_AGENT_HOST=shariah-compliance
+      - TECHNICAL_AGENT_HOST=technical-analysis
+      - NEWS_AGENT_HOST=news-sentiment
+      - BROKER_AGENT_HOST=broker_execution
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8004/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    command: python -m uvicorn agents.monitoring.main:app --host 0.0.0.0 --port 8004
+
+  risk_management:
+    build:
+      context: .
+      # Single shared backend image for all Python agents (N17 — dependency
+      # drift risk: the risk agent previously built its own Dockerfile).
+      dockerfile: backend.Dockerfile
+    ports:
+      - "127.0.0.1:8005:8005"
+    env_file: .env
+    environment:
+      - SUPABASE_URL=http://host.docker.internal:54321
+      - ORCHESTRATOR_HOST=orchestrator
+      - RISK_AGENT_HOST=risk_management
+      - SHARIAH_AGENT_HOST=shariah-compliance
+      - TECHNICAL_AGENT_HOST=technical-analysis
+      - NEWS_AGENT_HOST=news-sentiment
+      - BROKER_AGENT_HOST=broker_execution
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8005/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    command: python -m uvicorn agents.risk_management.main:app --host 0.0.0.0 --port 8005
+
+  ibkr_gateway:
+    # Official IBeam image (python-based, ships curl). The previous reference
+    # `ghcr.io/ibeam/ibeam:latest` does not exist — no such package is
+    # published on GHCR — so the container could never start and stayed
+    # "unhealthy" forever (SM13).
+    image: voyz/ibeam:latest
+    container_name: mats-ibkr-gateway
+    env_file: .env
+    environment:
+      - IBEAM_ACCOUNT_ID=${IBKR_ACCOUNT_ID}
+      - IBEAM_USER=${IBKR_GATEWAY_USER}
+      - IBEAM_PASSWORD=${IBKR_GATEWAY_PASSWORD}
+      - IBEAM_PAGE_LOAD_TIMEOUT=30
+    restart: always
+    # Port 5000 is NOT published outside Docker network for security isolation
+    # SESSION 17 (F12-1): the Client Portal Gateway inside voyz/ibeam serves
+    # HTTPS with an auto-generated self-signed certificate — http:// can never
+    # work and made this healthcheck permanently unhealthy.
+    # The auth/status endpoint proves the Gateway API is actually serving, not
+    # merely that a process exists. -k is scoped to this in-container loopback
+    # check against the self-signed certificate.
+    healthcheck:
+      test: ["CMD", "curl", "-skf", "https://localhost:5000/v1/api/iserver/auth/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+  broker_execution:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: mats-broker-execution
+    ports:
+      - "127.0.0.1:8006:8006"
+    env_file: .env
+    environment:
+      - SUPABASE_URL=http://host.docker.internal:54321
+      - ORCHESTRATOR_HOST=orchestrator
+      # SESSION 17 (F12-1): unified scheme — the IBeam gateway serves HTTPS
+      # (self-signed) on 5000. TLS trust is controlled by IBKR_GATEWAY_VERIFY_SSL
+      # / IBKR_GATEWAY_CA_BUNDLE from .env (verify ON by default).
+      - IBKR_GATEWAY_URL=https://ibkr_gateway:5000
+    depends_on:
+      ibkr_gateway:
+        # F17-3 (SESSION 18): wait for the gateway healthcheck to pass before
+        # starting the broker — otherwise the broker boots against a gateway
+        # that is still provisioning its TLS session and stays unhealthy.
+        condition: service_healthy
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8006/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    command: python -m uvicorn agents.broker_execution.main:app --host 0.0.0.0 --port 8006
+
+  dashboard:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: mats-dashboard
+    ports:
+      - "3000:3000"
+    env_file: ./frontend/.env.local
+    environment:
+      - ORCHESTRATOR_URL=http://orchestrator:8000
+      - BROKER_URL=http://broker_execution:8006
+      - MATS_API_KEY=${MATS_API_KEY}
+    restart: always
+    depends_on:
+      - orchestrator
+      - shariah-compliance
+      - technical-analysis
+      - news-sentiment
+      - monitoring
+      - risk_management
+      - broker_execution

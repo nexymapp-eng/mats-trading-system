@@ -1,0 +1,225 @@
+# MATS — Single Source of Truth for Every Governing Constant (R5)
+# Structure: literal per Master Plan §14.2 (suggested schema) with the final
+# risk values from §4.3. Version 0.1.0 = the P0-1 bootstrap; 0.2.0 = P0-4
+# (risk.heat thresholds + post-trade cooldown window for core/risk); 0.3.0 =
+# P0-5 (§4.4 stop-distance constants for the risk-budget sizing engine);
+# 0.4.0 = P0-6 (pipeline.risk_check_timeout_ms for the fail-closed risk
+# gate, FIX-A1/R2 — mirrors the legacy 2 s cooldown timeout, the strictest
+# risk-path timeout in the legacy code); 0.5.0 = P0-12 (compliance.shariah_gate:
+# the static haram screens ported verbatim from the legacy shariah agent's
+# criteria.py into params per R5, + the §11.1 mandatory 6-month re-review
+# horizon for the human-approval gate, R8); 0.6.0 = P0-14 (mode.paper_mode —
+# the governing PAPER_MODE the kernel boots from, session step 4); 0.7.0 =
+# P0-15 (monitors.eod_flatten — the §7.6 EOD Flatten state machine: reason
+# codes + verify-poll cadence + evaluate timeout; the governing TIMES stay
+# in the execution/market blocks — one source per fact, R5); 0.8.0 = P1-2
+# (costs — the §6.3 backtest cost model: sell-side SEC/TAF fees + entry
+# slippage half-spread + size impact, FIX-B2 historical layer; the §6.3
+# literal figures sec_fee_per_million/taf_per_share plus the three
+# constants reserved by the P1-2 ready plan (later-1) and set by the
+# documented owner decision of 2026-09-16).
+# Every change MUST bump `meta.version` and fill `changed_by` + `change_reason`
+# (they are copied into experiments_log by discipline FIX-C8, session P1-5).
+#
+# units: bps = basis points (50 bps = 0.50%), pct = fraction of reference
+# equity (0.02 = 2%). Monetary values in USD.
+
+meta:
+  version: "0.9.0"
+  changed_by: "agent:P1-5"
+  change_reason: "P1-5: strategy.score — the legacy score composition ported verbatim by owner order (E-B-1 decision 2026-09-18): signal weights 0.60/0.25/0.15, consensus formula (55+ratio*15), pre-trade penalty/bonus ladder with the 12-point cap, hard-rejection minimums (50/50/10/30). Dead MTF_PRETRADE_* constants (applied nowhere) not ported; absent sentiment/ADX never fire their branch (replay-neutral rule, P1-5 report §8). Prior change (P1-2): costs block"
+
+mode:
+  paper_only: true
+  paper_mode: true
+  reference_equity: 1000.00
+
+market:
+  calendar: XNYS
+  timezone: America/New_York
+  session:
+    open: "09:30"
+    close: "16:00"
+
+risk:
+  risk_per_trade:
+    mode: fixed_fraction
+    fraction: 0.02
+  sizing:
+    method: risk_budget
+    stop_type: market
+    worst_case_buffer_bps: 50
+    min_stop_to_spread_k: 3.0
+    atr_stop_multiplier: 1.2
+    min_stop_pct_of_price: 0.004
+  position:
+    max_concurrent: 4
+    max_notional_pct_of_equity: 0.40
+    min_notional: 50.00
+    allow_overnight: false
+  stops:
+    daily_halt_pct: 0.05
+    weekly_halt_pct: 0.10
+    kill_switch_pct: 0.25
+    three_losing_days: pause
+  heat:
+    warm: 0.20
+    hot: 0.40
+    critical: 0.60
+  cooldown_after_daily_halt_hours: 4
+  cooldown_after_trade_close_hours: 4
+
+execution:
+  entry_order_type: marketable_limit
+  max_entry_slippage_bps: 15
+  eod_flatten_time_et: "15:45"
+  eod_flatten_deadline_et: "16:05"
+  no_new_entries_after_et: "15:15"
+  forced_exit_tier: primary
+
+# Backtest cost model (FIX-B2 historical layer, session P1-2, §6.3 literal).
+# Fees are SELL-side only and applied for real. sec_fee_per_million and
+# taf_per_share are the §6.3 literal figures; taf_max_per_order,
+# base_spread_bps and k_size_impact were reserved by the P1-2 ready plan
+# (later-1: "not in §6.3 nor params v0.7.0 — owner sets them") and are set
+# by the documented owner decision of 2026-09-16. adv_min_shares reuses
+# the §7.5 liquidity screen (ADV > 10M shares) as the size-impact
+# calibration floor: the model refuses names below it instead of
+# emitting an uncalibrated slippage number (fail-closed, R2).
+costs:
+  sell_fees:
+    sec_fee_per_million: 27.80
+    taf_per_share: 0.01
+    taf_max_per_order: 5.95
+  slippage:
+    base_spread_bps: 3.0
+    k_size_impact: 0.10
+    adv_min_shares: 10000000
+
+pipeline:
+  risk_check_timeout_ms: 2000
+
+# EOD Flatten state machine (FIX-C3, §7.6) — the reason-code ladder is the
+# machine's classified state vocabulary; the TIMES it fires at are the
+# execution/market blocks above (no duplicated constants here). verify/retry
+# cadence = the §7.6 mandated 10 seconds, in one place.
+monitors:
+  eod_flatten:
+    reason_idle: "EOD_IDLE"
+    reason_no_entry: "EOD_NO_ENTRY"
+    reason_flatten_issued: "EOD_FLATTEN_ISSUED"
+    reason_verifying: "EOD_VERIFYING"
+    reason_reconciling: "EOD_RECONCILING"
+    reason_flat_confirmed: "EOD_FLAT_CONFIRMED"
+    reason_flatten_failed: "EOD_FLATTEN_FAILED"
+    reason_eod_check_unavailable: "EOD_CHECK_UNAVAILABLE"
+    verify_poll_seconds: 10
+    eod_check_timeout_s: 5
+
+strategy:
+  execution_timeframes: ["5m", "15m", "1h"]
+  context_timeframes: ["1d"]
+  regime:
+    adx_trending: 25
+    adx_weak: [20, 25]
+    adx_ranging_max: 20
+    atr_spike: 1.5
+  trend_filter:
+    ema_fast: 9
+    ema_slow: 21
+    require_alignment: true
+  min_score: 65
+  confirmation_patterns:
+    - engulfing
+    - hammer
+    - shooting_star
+  uses_ai_signal: false
+  # Legacy score composition — ported VERBATIM by owner order (session P1-5,
+  # E-B-1 decision 2026-09-18): every value below is the legacy constant
+  # from shared/risk_constants.py (:46-48, :53-55, :207, :292-306) /
+  # agents/orchestrator/workflow.py (:286-390, :1244-1262, :1274, :1378) /
+  # agents/technical_analysis/analyzer.py (:44-70) — cited per field in
+  # core/strategy/score.py. The dead MTF_PRETRADE_* constants (risk_
+  # constants.py:304-306, applied nowhere) are deliberately absent. Absent
+  # sentiment/ADX (historically unreconstructable) never fire their branch —
+  # the replay-neutral rule of the P1-5 report §8.
+  score:
+    weights:
+      technical: 0.60
+      sentiment: 0.25
+      pattern: 0.15
+    consensus:
+      bullish_ratio: 0.33
+      base_confidence: 55.0
+      confidence_span: 15.0
+      neutral_confidence: 50.0
+    minimums:
+      technical_confidence: 50
+      ai_confidence: 50
+      adx: 10
+      sentiment_confidence: 30
+    penalties:
+      primary_tf_bearish: 8
+      low_sent_conf: 5
+      downtrend_mtf_bullish: 5
+      downtrend_mtf_bearish: 10
+      price_below_ema21: 6
+      ema9_below_ema21: 4
+      low_volume: 5
+      high_volume_bonus: 4
+      sr_proximity: 8
+      sentiment_confirms_bonus: 5
+      sentiment_contradicts: 8
+      max_penalty: 12
+
+# Shariah human-approval gate (R8: unclassified = blocked — structural, not a
+# setting). The static screens below are ported VERBATIM from the legacy
+# agents/shariah_compliance/criteria.py (HARAM_SECTORS / HARAM_INDUSTRIES /
+# HARAM_SUBSTRINGS_INDUSTRY — matching semantics live in
+# core/compliance/static_filters.py). The legacy KNOWN_HALAL_STOCKS bypass is
+# deliberately NOT ported: it would open the decision path without a
+# documented human approval, contradicting R8. re_review_months = the §11.1
+# mandatory re-review horizon (6 months or a material event).
+compliance:
+  shariah_gate:
+    re_review_months: 6
+    static_screens:
+      haram_sectors:
+        "Financial Services": "Conventional Banking & Insurance"
+      haram_industries:
+        "Beverages—Brewers": "Alcohol (Breweries, Distillers, Wineries)"
+        "Beverages—Wineries & Distilleries": "Alcohol (Breweries, Distillers, Wineries)"
+        "Resorts & Casinos": "Gambling (Casinos & Gaming)"
+        "Gambling": "Gambling (Casinos & Gaming)"
+        "Tobacco": "Tobacco (Tobacco products)"
+        "Banks—Diversified": "Conventional Banking & Insurance"
+        "Banks—Regional": "Conventional Banking & Insurance"
+        "Capital Markets": "Conventional Banking & Insurance"
+        "Insurance—Life": "Conventional Banking & Insurance"
+        "Insurance—Property & Casualty": "Conventional Banking & Insurance"
+        "Insurance—Reinsurance": "Conventional Banking & Insurance"
+        "Insurance—Specialty": "Conventional Banking & Insurance"
+        "Insurance—Diversified": "Conventional Banking & Insurance"
+        "Insurance Brokers": "Conventional Banking & Insurance"
+        "Credit Services": "Conventional Banking & Insurance"
+        "Adult Entertainment": "Adult Entertainment"
+        "Aerospace & Defense": "Weapons & Defense"
+      haram_industry_substrings:
+        - { substring: brew, reason: "Alcohol" }
+        - { substring: distill, reason: "Alcohol" }
+        - { substring: wine, reason: "Alcohol" }
+        - { substring: casino, reason: "Gambling" }
+        - { substring: gambling, reason: "Gambling" }
+        - { substring: tobacco, reason: "Tobacco" }
+        - { substring: bank, reason: "Conventional Banking" }
+        - { substring: insurance, reason: "Conventional Insurance" }
+        - { substring: defense, reason: "Weapons & Defense" }
+        - { substring: weapon, reason: "Weapons & Defense" }
+        - { substring: pork, reason: "Pork-related" }
+        - { substring: adult, reason: "Adult Entertainment" }
+
+ai_advisor:
+  enabled: true
+  gemma_model: gemma-4-27b
+  daily_budget_requests: 300
+  writes_to_decision_path: false

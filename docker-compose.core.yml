@@ -1,0 +1,64 @@
+# MATS core-v2 stack — local compose (Master-Plan §14.4, local form).
+# Session P0-8 (FIX-A5): postgres, INTERNAL NETWORK — no published ports.
+# Session P0-14: the trading-core kernel joins — ONE FastAPI + ONE
+# APScheduler in ONE container (C4), workers=1 pinned (§14.4 comment).
+# Session P0-16-F1: the kernel connects as the NON-OWNER application role
+# (`mats_app`, ACLs from db/migrations/20260914150000_audit_append_only.sql)
+# so the append-only rule of §4.4-2 is enforced by Postgres, not by comment;
+# db/ is mounted read-only for the in-container migration/bootstrap scripts.
+# Run: docker compose -f docker-compose.core.yml up -d --build
+# Env: POSTGRES_* / POSTGRES_APP_PASSWORD / DATABASE_URL from .env (template
+# in .env.example, core-v2 section). Explicit `name` keeps this project
+# separate from the legacy compose project (`mats`).
+
+name: mats-core
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      # Password of the application role — consumed only by
+      # db/bootstrap_app_role.sh (never written to a tracked file, H2).
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db:/db:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      retries: 5
+    # لا ports منشورة — الشبكة الداخلية فقط
+
+  core:
+    build:
+      context: .
+      dockerfile: core.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      CORE_HOST: 0.0.0.0
+      CORE_PORT: "8080"
+      # G0-7 drill (P0-16-F1): the boot reader must reach Postgres and read
+      # `trading_halt` — the DSN names the non-owner app role, so the same
+      # credential that proves the read also proves the ACL.
+      DATABASE_URL: ${DATABASE_URL}
+    # workers=1 إلزامي: المجدول ومستهلك الـ WebSocket واحد — لا تكرار مهام
+    # (§14.4 comment verbatim; the launcher refuses a workers != 1 env too).
+    command: python -m core.main
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  pgdata:

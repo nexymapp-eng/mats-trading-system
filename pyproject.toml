@@ -1,0 +1,99 @@
+[project]
+name = "mats"
+version = "0.1.0"
+description = "Multi-Agent Trading System — Shariah-compliant crypto trading"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.109.0",
+    "uvicorn>=0.27.0",
+    "supabase>=2.6.0",
+    "environs>=14.1.0",
+    "google-genai>=1.0.0",
+    "python-telegram-bot>=20.7.0",
+    "feedparser>=6.0.0",
+    "pandas-ta>=0.4.71b0",
+    "TA-Lib>=0.6.5",
+    "scipy>=1.14.0",
+    "yfinance>=0.2.35",
+    "python-binance>=1.0.19",
+    "apscheduler>=3.10.0",
+    "httpx>=0.27.0",
+    "pydantic>=2.5.0",
+    "pytest-asyncio>=1.3.0",
+    "pandas-market-calendars>=5.4.0",
+    "psycopg[binary]>=3.2",
+    "tzdata>=2024.1",
+    # H6 (session P1-1, owner-approved installs): exact pins — pyarrow is the
+    # Parquet engine for the backtester cache (SK-11); alpaca-py is the
+    # Alpaca SDK for historical data + BrokerGateway (SK-13, ADR-001).
+    "pyarrow==25.0.1",
+    "alpaca-py==0.44.0",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+src = ["shared", "agents", "scripts"]
+exclude = [
+    ".git",
+    ".venv",
+    "node_modules",
+    "wt-009-fe",
+    "test-results",
+    "logs",
+]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "TCH", "RUF"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["shared"]
+
+[tool.pyright]
+typeCheckingMode = "basic"
+pythonVersion = "3.12"
+# SESSION 18 (F18-1): verified-clean scope. The remaining agents/* runtime
+# modules still carry ~1,240 pre-existing errors rooted in postgrest-py's
+# `APIResponse.data: List[JSON]` union typing (library typing limitation,
+# not real bugs). They are scheduled to adopt shared/db_typing.rows_of()
+# incrementally; see SESSION_FINDINGS.md F18-1. Do not silently widen this
+# list — modules must be cleaned and verified first.
+#
+# P0-16-F1 (debt-ledger 153): "core" joins the scope. Until now the literal
+# §4.1 command type-checked 40 files (shared + 3 legacy modules) and the
+# whole kernel — 76 files, the code that makes trading decisions — was
+# OUTSIDE the gate; `pyright core/` was clean, so the exclusion bought
+# nothing and hid everything. Adding it is the fix the review prescribed.
+include = [
+    "shared",
+    "core",
+    "backtester",
+    "agents/technical_analysis/indicators.py",
+    "agents/orchestrator/btc_proxy.py",
+    "agents/news_sentiment/collectors/rss_feeds.py",
+]
+exclude = [
+    "**/node_modules",
+    "**/__pycache__",
+    "wt-009-fe",
+    "test-results",
+]
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["agents", "shared", "tests", "core", "backtester"]
+addopts = "-m \"not integration\""
+norecursedirs = [".git", ".venv", "node_modules", "System Volume Information", "wt-009-fe"]
+markers = [
+    "integration: marks tests as integration tests (require live Supabase connection)",
+]
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.408",
+    "pytest>=9.0.3",
+    "respx>=0.22.0",
+    "ruff>=0.15.10",
+]

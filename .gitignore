@@ -1,0 +1,102 @@
+# =============================================================
+# MATS — Multi-Agent Trading System
+# .gitignore — Production-safe exclusion rules
+# =============================================================
+
+# ── Secrets & Credentials ────────────────────────────────────
+.env
+.env.*
+!.env.example
+frontend/.env.local
+frontend/.env.*
+!frontend/.env.example
+
+# ── Python ───────────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+.venv/
+venv/
+env/
+
+# ── Node.js / Next.js ────────────────────────────────────────
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/tsconfig.tsbuildinfo
+
+# ── Build & Cache ────────────────────────────────────────────
+.ruff_cache/
+.pyright/
+.pytest_cache/
+coverage/
+htmlcov/
+*.db
+*.sqlite3
+
+# ── OS & IDE ─────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# ── AI Agent Tools & Local Scratch (Internal) ────────────────
+.agent/
+.agents/
+.claude/
+.codex/
+.freebuff/
+.impeccable/
+.mimosa/
+.opencode/
+.project/
+.specify/
+.trae/
+.zcode/
+brain/
+claude/
+history/
+report/
+specs/
+thoughts/
+skills-lock.json
+DESIGN.md
+PRODUCT.md
+AGENTS.md
+MATS-MASTER-REFERENCE.md
+MATS-PROGRESS-REPORTS.md
+
+# ── Excluded Documentation Archives & Raw Evidence Dumps ─────
+docs/agent-artifacts/
+docs/archive/
+go live phase/
+
+# ── Market Data Cache & Local Ephemera ───────────────────────
+/data/
+*.log
+*.exe
+.r22_*
+.tmp_*
+_audit_files.txt
+uv.lock
+wt-009-fe/
+New folder/
+"New folder"/
+scripts/qa_*.py
+scripts/qa_*.txt
+scripts/monitor_failures.log
+/mats-dashboard (2).html
+/trading_profit_calculator.html
+supabase/.temp/
+supabase/.branches/

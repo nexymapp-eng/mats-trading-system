@@ -1,0 +1,74 @@
+name: CI
+
+# SESSION 12 — CI gap closure.
+# A push does not pass unless: lint, typecheck, migration validation,
+# backend tests, and frontend lint/typecheck/tests all succeed.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend — ruff / pyright / migration validation / pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Create venv (matches pyright venvPath/venv config)
+        run: python -m venv .venv
+
+      - name: Install project + dev dependencies
+        run: |
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -e .
+          .venv/bin/pip install "pyright>=1.1.408" "pytest>=9.0.3" "respx>=0.22.0" "ruff>=0.15.10"
+
+      - name: Lint (ruff)
+        run: .venv/bin/ruff check .
+
+      - name: Type check (pyright)
+        run: .venv/bin/pyright
+
+      - name: Migration validation (static, no live DB required)
+        run: .venv/bin/pytest shared/tests/test_migration_static.py -v
+
+      - name: Tests (pytest, integration tests deselected)
+        env:
+          MATS_API_KEY: test-mats-api-key
+          AGENT_HOST: 127.0.0.1
+        run: .venv/bin/pytest
+
+  frontend:
+    name: Frontend — lint / typecheck / tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Tests (vitest run)
+        run: npx vitest run
